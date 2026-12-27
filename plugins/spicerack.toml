@@ -1,7 +1,5 @@
-# InstallerGenerator manifest for SpiceRack — written by scripts/new_plugin.py to
-# InstallerGenerator/plugins/spicerack.toml. That copy is the single source
-# of truth for installer copy text (description/tagline) and the catalog; keep
-# it in sync on every release-affecting change (see /release-plugin).
+# SpiceRack: a free guitar effects rack. The repo is private; testers download from
+# this repo's releases. Not on the download site until [release] says "public".
 schema_version = "1"
 
 [repo]
@@ -12,9 +10,9 @@ ref  = ""
 product_name = "SpiceRack"
 company_name = "DirektDSP"
 bundle_id    = "com.direktdsp.spicerack"
-description  = "Rack-style multi-FX: parallel lanes of swappable pedal modules"
-tagline      = "season to taste"
-trial_days   = 14
+description  = "Free guitar effects rack with 76 modules"
+tagline      = "A free guitar effects rack"
+trial_days   = 0            # free, no licensing
 website      = "https://direktdsp.com"
 
 [formats]
@@ -26,9 +24,12 @@ linux   = ["VST3", "CLAP", "Standalone"]
 system                = "cmake"
 build_dir             = "build"
 artefacts_subdir      = "SpiceRack_artefacts"
-needs_plugin_template = true
-disable_moonbase_flag = "SPICERACK_DISABLE_MOONBASE"
-config_secret         = "SPICERACK_CONFIG_B64"
+needs_plugin_template = false
+disable_moonbase_flag = ""
+sanitizer_flag        = "SPICERACK_SANITIZER"
+config_secret         = ""
+# The four Mac formats share one file of pictures, which keeps the download small
+macos_cmake_flags     = "-DSPICERACK_SHARED_ART=ON"
 
 [build.targets]
 VST3       = "SpiceRack_VST3"
@@ -36,8 +37,10 @@ CLAP       = "SpiceRack_CLAP"
 AU         = "SpiceRack_AU"
 Standalone = "SpiceRack_Standalone"
 
+[installer]
+own        = true   # use the repo's packaging/ as it is, not templates/
+test_build = true   # says it is an early version; take out for the release
+
 [assets]
 icon_ico    = "packaging/icon.ico"
 icon_png    = "packaging/icon.png"
-header_bmp  = "packaging/header.bmp"
-welcome_bmp = "packaging/welcome.bmp"

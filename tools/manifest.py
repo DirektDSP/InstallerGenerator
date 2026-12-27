@@ -152,6 +152,11 @@ def website_label(website: str) -> str:
     return website.split("://", 1)[-1].rstrip("/")
 
 
+def has_own_installer(m: dict) -> bool:
+    """True iff the plugin's repo carries its own installer ([installer] own = true)."""
+    return bool(m.get("installer", {}).get("own", False))
+
+
 def product_slug(product_name: str) -> str:
     """Filename-safe product name (spaces removed). Used only for distributable
     artifact filenames — GitHub Releases rewrite spaces to dots, which would

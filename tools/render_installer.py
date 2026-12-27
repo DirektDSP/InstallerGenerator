@@ -149,6 +149,13 @@ def render_linux_readme(m: dict) -> str:
 def write_tree(m: dict, plugin_dir: Path) -> list[Path]:
     """Render everything into plugin_dir/packaging. Returns files written."""
     pkg = plugin_dir / "packaging"
+    if mf.has_own_installer(m):
+        own = [pkg / "installer.nsi", pkg / "macos" / "build_pkg.sh"]
+        missing = [str(f) for f in own if not f.is_file()]
+        if missing:
+            raise FileNotFoundError(f"[installer] own = true, but missing: {', '.join(missing)}")
+        return []  # leave the plugin's files alone
+
     (pkg / "resources").mkdir(parents=True, exist_ok=True)
     (pkg / "macos" / "resources").mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -238,6 +245,10 @@ def main(argv: list[str]) -> int:
             return 1
         Path(args.linux_readme).write_text(render_linux_readme(m))
         print(f"Wrote {args.linux_readme}")
+        return 0
+
+    if args.check and mf.has_own_installer(m):
+        print(f"OK: {m['identity']['product_name']} brings its own installer")
         return 0
 
     if args.check:
