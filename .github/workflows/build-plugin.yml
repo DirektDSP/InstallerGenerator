@@ -842,7 +842,16 @@ jobs:
       - name: Test
         if: needs.manifest.outputs.has_tests == 'true'
         working-directory: ${{ needs.manifest.outputs.repo_name }}
-        run: ctest --test-dir "${{ needs.manifest.outputs.build_dir }}" --output-on-failure -C ${{ env.BUILD_TYPE }} -E "Benchmarks"
+        run: |
+          # Pictures the formats share are looked for where the installer puts them.
+          # Taken away again, so the check of the installer can't lean on them.
+          D="/Library/Application Support/${{ needs.manifest.outputs.company_name }}/${{ needs.manifest.outputs.product_name }}"
+          for f in "${{ needs.manifest.outputs.build_dir }}"/art/*.art; do
+            [ -e "$f" ] || continue
+            sudo mkdir -p "$D" && sudo cp "$f" "$D/"
+          done
+          ctest --test-dir "${{ needs.manifest.outputs.build_dir }}" --output-on-failure -C ${{ env.BUILD_TYPE }} -E "Benchmarks"
+          sudo rm -f "$D"/*.art
       - name: Collect artifacts
         working-directory: ${{ needs.manifest.outputs.repo_name }}
         run: |
