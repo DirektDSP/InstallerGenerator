@@ -2,8 +2,9 @@
 """Embargo gate for unreleased plugins.
 
 A manifest declares [release] status = "public" | "embargoed"; unflagged is
-embargoed (see manifest.DEFAULT_RELEASE_STATUS). Embargoed plugins still build in
-CI, staying available as repo-private workflow artifacts.
+embargoed (see manifest.DEFAULT_RELEASE_STATUS). This gate covers the release and
+the site only. Workflow artifacts in a public repo can be downloaded by anyone
+signed in to GitHub, so don't build an unannounced plugin here at all.
 
 Two enforcement points, since hiding a plugin from the site is not hiding its
 binaries. build_catalog.py skips embargoed manifests, keeping them out of

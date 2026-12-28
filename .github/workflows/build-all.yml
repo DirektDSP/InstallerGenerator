@@ -39,17 +39,13 @@ concurrency:
 
 jobs:
   # ---- one call job per plugin (maps that plugin's config secret) -----------
+  # Only plugins that are already public belong here. This repo is public, so
+  # anyone signed in to GitHub can download a run's artifacts: the embargo step
+  # below keeps a plugin off the download site, but not out of the run itself.
   polygraph:
     uses: ./.github/workflows/build-plugin.yml
     with:
       plugin: polygraph
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  churn:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: churn
       level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
     secrets: inherit
 
@@ -64,56 +60,6 @@ jobs:
     uses: ./.github/workflows/build-plugin.yml
     with:
       plugin: spicerack
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  # 2026 spectral lineup (Moonbase-licensed).
-  cleave:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: cleave
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  sift:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: sift
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  umbra:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: umbra
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  drift:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: drift
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  echolith:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: echolith
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  sibyl:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: sibyl
-      level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
-    secrets: inherit
-
-  chasmpro:
-    uses: ./.github/workflows/build-plugin.yml
-    with:
-      plugin: chasmpro
       level: ${{ github.event_name == 'schedule' && 'full' || inputs.level || 'validate' }}
     secrets: inherit
 
@@ -141,7 +87,7 @@ jobs:
 
   # ---- aggregate: release binaries, build catalog + site, deploy Pages ------
   publish:
-    needs: [polygraph, churn, chasm, spicerack, cleave, sift, umbra, drift, echolith, sibyl, chasmpro, fuzzboy, hot-potato, makeitloud]
+    needs: [polygraph, chasm, spicerack, fuzzboy, hot-potato, makeitloud]
     # Publish whatever succeeded; a single failing plugin should not sink the
     # rest of the catalog.
     if: ${{ always() }}
@@ -162,7 +108,7 @@ jobs:
           # flaked out three runs in a row ("failed after 5 retries"), sinking
           # publish. Keep this brace list in sync when adding a plugin (same
           # place you add the call job above).
-          pattern: "{polygraph,churn,chasm,spicerack,cleave,sift,umbra,drift,echolith,sibyl,chasmpro,fuzzboy,hot-potato,makeitloud}-{windows,macos,linux}"
+          pattern: "{polygraph,chasm,spicerack,fuzzboy,hot-potato,makeitloud}-{windows,macos,linux}"
           merge-multiple: true
 
       - name: Stage installers into one flat dist/
