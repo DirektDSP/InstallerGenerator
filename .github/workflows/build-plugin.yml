@@ -109,6 +109,9 @@ jobs:
       sanitizer_flag: ${{ steps.m.outputs.sanitizer_flag }}
       config_secret: ${{ steps.m.outputs.config_secret }}
       has_tests: ${{ steps.m.outputs.has_tests }}
+      macos_cmake_flags: ${{ steps.m.outputs.macos_cmake_flags }}
+      own_installer: ${{ steps.m.outputs.own_installer }}
+      test_build: ${{ steps.m.outputs.test_build }}
       windows_targets: ${{ steps.m.outputs.windows_targets }}
       macos_targets: ${{ steps.m.outputs.macos_targets }}
       linux_targets: ${{ steps.m.outputs.linux_targets }}
@@ -653,6 +656,7 @@ jobs:
           python3 _generator/tools/render_installer.py "${{ needs.manifest.outputs.slug }}" \
             --plugin-dir "${{ needs.manifest.outputs.repo_name }}"
       - name: Ensure NSIS brand assets
+        if: needs.manifest.outputs.own_installer != 'true'
         shell: pwsh
         run: |
           $pkg   = "${{ needs.manifest.outputs.repo_name }}/packaging"
@@ -731,6 +735,7 @@ jobs:
             /DARTIFACTS_DIR=${{ github.workspace }}\_artifacts\windows
             /DOUTDIR=${{ github.workspace }}\_artifacts
             ${{ steps.winsign.outputs.enabled == 'true' && format('/DSIGN_PS1={0}', steps.winsign.outputs.sign_ps1) || '' }}
+            ${{ needs.manifest.outputs.test_build == 'true' && '/DTEST_BUILD' || '' }}
       - name: Smoke test + checksum
         shell: pwsh
         run: |
@@ -830,14 +835,23 @@ jobs:
           fi
       - name: Configure
         working-directory: ${{ needs.manifest.outputs.repo_name }}
-        run: cmake -B "${{ needs.manifest.outputs.build_dir }}" -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" ${{ steps.mbconfig.outputs.cmake_flags }}
+        run: cmake -B "${{ needs.manifest.outputs.build_dir }}" -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" ${{ steps.mbconfig.outputs.cmake_flags }} ${{ needs.manifest.outputs.macos_cmake_flags }}
       - name: Build
         working-directory: ${{ needs.manifest.outputs.repo_name }}
         run: cmake --build "${{ needs.manifest.outputs.build_dir }}" --config ${{ env.BUILD_TYPE }} --target ${{ needs.manifest.outputs.macos_targets }}
       - name: Test
         if: needs.manifest.outputs.has_tests == 'true'
         working-directory: ${{ needs.manifest.outputs.repo_name }}
-        run: ctest --test-dir "${{ needs.manifest.outputs.build_dir }}" --output-on-failure -C ${{ env.BUILD_TYPE }} -E "Benchmarks"
+        run: |
+          # Pictures the formats share are looked for where the installer puts them.
+          # Taken away again, so the check of the installer can't lean on them.
+          D="/Library/Application Support/${{ needs.manifest.outputs.company_name }}/${{ needs.manifest.outputs.product_name }}"
+          for f in "${{ needs.manifest.outputs.build_dir }}"/art/*.art; do
+            [ -e "$f" ] || continue
+            sudo mkdir -p "$D" && sudo cp "$f" "$D/"
+          done
+          ctest --test-dir "${{ needs.manifest.outputs.build_dir }}" --output-on-failure -C ${{ env.BUILD_TYPE }} -E "Benchmarks"
+          sudo rm -f "$D"/*.art
       - name: Collect artifacts
         working-directory: ${{ needs.manifest.outputs.repo_name }}
         run: |
@@ -847,6 +861,8 @@ jobs:
           [ -d "$base/CLAP" ] && cp -R "$base/CLAP/"*.clap ../_artifacts/macos/ || true
           [ -d "$base/AU" ] && cp -r "$base/AU/"*.component ../_artifacts/macos/ || true
           [ -d "$base/Standalone" ] && cp -r "$base/Standalone/"*.app ../_artifacts/macos/ || true
+          # One file of pictures the formats share (SpiceRack)
+          cp "${{ needs.manifest.outputs.build_dir }}"/art/*.art ../_artifacts/macos/ 2>/dev/null || true
           ls -laR ../_artifacts/macos/
       - name: Upload raw plugin bundles (for validators)
         uses: actions/upload-artifact@v4
@@ -960,16 +976,25 @@ jobs:
           NOTARY_KEY_PATH: ${{ steps.notary.outputs.path }}
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          OWN_INSTALLER: ${{ needs.manifest.outputs.own_installer }}
+          # Its own script goes on without Apple's check if the service refuses us
+          TEST_BUILD: ${{ needs.manifest.outputs.test_build == 'true' && '1' || '' }}
         # notarytool --wait blocks on Apple's queue: usually ~2 min, occasionally
         # much longer, so this needs far more headroom than an unsigned build.
         timeout-minutes: 45
-        run: bash "${{ needs.manifest.outputs.repo_name }}/packaging/macos/build_pkg.sh"
+        run: |
+          if [ "$OWN_INSTALLER" = "true" ]; then
+            python3 -m venv "$RUNNER_TEMP/dmg" && "$RUNNER_TEMP/dmg/bin/pip" install -q dmgbuild==2.0.0
+            export DMGBUILD="$RUNNER_TEMP/dmg/bin/dmgbuild"
+          fi
+          bash "${{ needs.manifest.outputs.repo_name }}/packaging/macos/build_pkg.sh"
 
       - name: Smoke test + checksum
         env:
           EXPECT_SIGNED: ${{ secrets.MACOS_INSTALLER_SIGN_IDENTITY != '' }}
           # All-or-nothing, matching build_pkg.sh: a partial notary config
           # skips notarization there, so it must not demand a ticket here.
+          TEST_BUILD: ${{ needs.manifest.outputs.test_build }}
           EXPECT_NOTARIZED: ${{ secrets.MACOS_NOTARY_KEY_P8 != '' && secrets.MACOS_NOTARY_KEY_ID != '' && secrets.MACOS_NOTARY_ISSUER_ID != '' }}
         run: |
           set -euo pipefail
@@ -986,7 +1011,9 @@ jobs:
             echo "::warning::pkg unsigned (no signing identity configured)"
           fi
 
-          if [ "$EXPECT_NOTARIZED" = "true" ]; then
+          if [ "$TEST_BUILD" = "true" ] && ! xcrun stapler validate -q "$PKG"; then
+            echo "::warning::test build without Apple's check - testers must allow it in System Settings"
+          elif [ "$EXPECT_NOTARIZED" = "true" ]; then
             xcrun stapler validate "$PKG" || { echo "::error::pkg has no stapled notarization ticket"; exit 1; }
             spctl --assess --type install --verbose=4 "$PKG" || { echo "::error::Gatekeeper rejects this pkg"; exit 1; }
           else
@@ -994,6 +1021,20 @@ jobs:
           fi
 
           shasum -a 256 "$PKG" > "$PKG.sha256"; cat "$PKG.sha256"
+          for DMG in _artifacts/*-macOS.dmg; do
+            [ -e "$DMG" ] || continue
+            hdiutil verify -quiet "$DMG"
+            shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          done
+          # A plug-in's own installer has not been proven by its siblings: install it
+          if [ "${{ needs.manifest.outputs.own_installer }}" = "true" ]; then
+            sudo installer -pkg "$PKG" -target /
+            for f in /Library/Audio/Plug-Ins/{VST3,Components,CLAP}/"${{ needs.manifest.outputs.product_name }}".* "/Applications/${{ needs.manifest.outputs.product_name }}.app"; do
+              test -d "$f" || { echo "::error::not installed: $f"; exit 1; }
+              codesign --verify --strict "$f"
+              echo "installed $f"
+            done
+          fi
 
       - name: Remove signing keychain
         if: always()
@@ -1006,6 +1047,8 @@ jobs:
           path: |
             _artifacts/*-macOS.pkg
             _artifacts/*-macOS.pkg.sha256
+            _artifacts/*-macOS.dmg
+            _artifacts/*-macOS.dmg.sha256
           retention-days: 7
 
   # --------------------------------------------------------------------------
@@ -1029,7 +1072,8 @@ jobs:
       - name: Install pluginval + xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb
+          # Every Linux desktop has the last two; this bare machine does not
+          sudo apt-get install -y xvfb libegl1 libgl1
           curl -fsSL "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip" -o pluginval.zip
           unzip -q pluginval.zip
           chmod +x pluginval
@@ -1064,7 +1108,7 @@ jobs:
         shell: bash
         run: |
           curl -fsSL "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -o pluginval.zip
-          unzip -q pluginval.zip
+          /c/Windows/System32/tar.exe -xf pluginval.zip # there is no unzip here
           chmod +x pluginval.exe
       - name: Validate plugins
         shell: bash
@@ -1094,6 +1138,13 @@ jobs:
         with:
           name: ${{ needs.manifest.outputs.slug }}-raw-macos
           path: artifacts
+      - name: Shared pictures (if the plugin keeps them in one file)
+        run: |
+          for f in artifacts/*.art; do
+            [ -e "$f" ] || continue
+            D="/Library/Application Support/${{ needs.manifest.outputs.company_name }}/${{ needs.manifest.outputs.product_name }}"
+            sudo mkdir -p "$D" && sudo cp "$f" "$D/"
+          done
       - name: Register AU components
         run: |
           AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
@@ -1178,7 +1229,7 @@ jobs:
         run: |
           VERSION=0.3.2
           curl -fsSL "https://github.com/free-audio/clap-validator/releases/download/${VERSION}/clap-validator-${VERSION}-windows.zip" -o clapval.zip
-          unzip -q clapval.zip
+          /c/Windows/System32/tar.exe -xf clapval.zip # there is no unzip here
           chmod +x clap-validator.exe
       - name: Validate CLAP plugins
         shell: bash
@@ -1208,6 +1259,13 @@ jobs:
         with:
           name: ${{ needs.manifest.outputs.slug }}-raw-macos
           path: artifacts
+      - name: Shared pictures (if the plugin keeps them in one file)
+        run: |
+          for f in artifacts/*.art; do
+            [ -e "$f" ] || continue
+            D="/Library/Application Support/${{ needs.manifest.outputs.company_name }}/${{ needs.manifest.outputs.product_name }}"
+            sudo mkdir -p "$D" && sudo cp "$f" "$D/"
+          done
       - name: Install clap-validator
         run: |
           VERSION=0.3.2

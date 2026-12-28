@@ -66,6 +66,12 @@ def github_output(name: str) -> str:
             build.get("disable_moonbase_flag", "").replace("_DISABLE_MOONBASE", "_SANITIZER")),
         "config_secret": build.get("config_secret", ""),
         "has_tests": str(build.get("has_tests", True)).lower(),
+        "macos_cmake_flags": build.get("macos_cmake_flags", ""),
+        # [installer]: own = the plugin ships its own packaging/installer.nsi and
+        # packaging/macos/build_pkg.sh, called with the template's arguments;
+        # test_build = they mark themselves as an early version.
+        "own_installer": str(mf.has_own_installer(m)).lower(),
+        "test_build": str(m.get("installer", {}).get("test_build", False)).lower(),
         "windows_formats": " ".join(m["formats"]["windows"]),
         "macos_formats": " ".join(m["formats"]["macos"]),
         "linux_formats": " ".join(m["formats"]["linux"]),
