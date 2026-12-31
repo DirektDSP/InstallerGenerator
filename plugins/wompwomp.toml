@@ -1,0 +1,47 @@
+# InstallerGenerator manifest for WompWomp — written by scripts/new_plugin.py to
+# InstallerGenerator/plugins/wompwomp.toml. That copy is the single source
+# of truth for installer copy text (description/tagline) and the catalog; keep
+# it in sync on every release-affecting change (see /release-plugin).
+schema_version = "1"
+
+[repo]
+name = "WompWomp"
+ref  = ""
+
+[identity]
+product_name = "WompWomp"
+company_name = "DirektDSP"
+bundle_id    = "com.direktdsp.wompwomp"
+description  = "Neural growl bass: mouth it, and it turns your voice into dubstep and complextro bass in real time"
+tagline      = "Say it. Growl it."
+trial_days   = 14
+website      = "https://direktdsp.com"
+
+[formats]
+windows = ["VST3", "CLAP", "Standalone"]
+macos   = ["VST3", "AU", "CLAP", "Standalone"]
+linux   = ["VST3", "CLAP", "Standalone"]
+
+[build]
+system                = "cmake"
+build_dir             = "build"
+artefacts_subdir      = "WompWomp_artefacts"
+needs_plugin_template = true
+has_tests             = false  # preview branch only
+disable_moonbase_flag = "WOMPWOMP_DISABLE_MOONBASE"
+config_secret         = "WOMPWOMP_CONFIG_B64"
+
+[build.targets]
+VST3       = "WompWomp_VST3"
+CLAP       = "WompWomp_CLAP"
+AU         = "WompWomp_AU"
+Standalone = "WompWomp_Standalone"
+
+[assets]
+icon_ico    = "packaging/icon.ico"
+icon_png    = "packaging/icon.png"
+header_bmp  = "packaging/header.bmp"
+welcome_bmp = "packaging/welcome.bmp"
+
+[installer]
+test_build = true
